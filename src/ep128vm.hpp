@@ -241,6 +241,10 @@ namespace Ep128 {
     uint8_t   midiSavedStatus;
     uint8_t   midiBuffer[256];
 #endif
+#ifdef ENABLE_SPRITEEXT
+    bool      spriteExtEnabled;
+    uint8_t   spriteExtModel;           // 0: disabled, 1: TVC256++, 2: 2DFX
+#endif
     // ----------------
     void updateTimingParameters();
     void setMemoryWaitTiming();
@@ -346,6 +350,9 @@ namespace Ep128 {
      */
     virtual void setSIDConfiguration(int n, int model,
                                      double volumeL, double volumeR);
+#endif
+#ifdef ENABLE_SPRITEEXT
+    virtual void setSpriteExtConfiguration(int model);
 #endif
     /*!
      * Set CPU clock frequency (in Hz); defaults to 4000000 Hz.
@@ -521,6 +528,10 @@ namespace Ep128 {
      * Returns the segment at page 'n' (0 to 3).
      */
     virtual uint8_t getMemoryPage(int n) const;
+    /*!
+     * Returns a memory pointer to page 'n' (0x00 to 0xFF).
+     */
+    virtual void * getSegmentPtr(int n) const;
     /*!
      * Read a byte from memory. If 'isCPUAddress' is false, bits 14 to 21 of
      * 'addr' define the segment number, while bits 0 to 13 are the offset

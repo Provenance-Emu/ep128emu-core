@@ -18,11 +18,11 @@
 
 #include "core.hpp"
 #include "libretro_keys_reverse.h"
-namespace Ep128Emu
-{
+#include "roms/roms.hpp"
+namespace Ep128Emu {
 
 LibretroCore::LibretroCore(retro_log_printf_t log_cb_, int machineDetailedType_, int contentLocale, bool canSkipFrames_, const char* romDirectory_, const char* saveDirectory_,
-                           const char* startSequence_, const char* cfgFile, bool useHalfFrame_, bool enhancedRom)
+                           const char* startSequence_, const char* cfgFile, bool useCfgFile, bool useHalfFrame_, bool enhancedRom)
   : log_cb(log_cb_),
     autofireFrame(0),
     autofireButtonId(256),
@@ -47,6 +47,11 @@ LibretroCore::LibretroCore(retro_log_printf_t log_cb_, int machineDetailedType_,
 {
   std::string romBasePath(romDirectory_);
   std::string configBaseFile(romDirectory_);
+  std::string configContentDirFile;
+  std::string configContentDirTmp;
+  std::string configOrigFilename(cfgFile);
+  Ep128Emu::splitPath(configOrigFilename,configContentDirFile,configContentDirTmp);
+  
 #ifdef WIN32
   romBasePath.append("\\ep128emu\\roms\\");
   configBaseFile.append("\\ep128emu\\config\\");
@@ -54,18 +59,47 @@ LibretroCore::LibretroCore(retro_log_printf_t log_cb_, int machineDetailedType_,
 //  romBasePath.append("/ep128emu/roms/");
 //  configBaseFile.append("/ep128emu/config/");
 #endif
+// check for existence of content dir cfg file, and override machineType accordingly
 
-  if(machineDetailedType == VM_config.at("TVC64_DISK") || machineDetailedType == VM_config.at("TVC64_FILE"))
+  configContentDirTmp = configContentDirFile + "tvc.ep128cfg";
+  if(Ep128Emu::does_file_exist(configContentDirTmp.c_str()))
+  {
+    machineDetailedType = VM_config.at("TVC64_DISK");
+    log_cb(RETRO_LOG_INFO, "VM type forced to TVC\n");
+  }
+  configContentDirTmp = configContentDirFile + "cpc.ep128cfg";
+  if(Ep128Emu::does_file_exist(configContentDirTmp.c_str()))
+  {
+    machineDetailedType = VM_config.at("CPC_DISK");
+    log_cb(RETRO_LOG_INFO, "VM type forced to CPC\n");
+  }
+  configContentDirTmp = configContentDirFile + "zx.ep128cfg";
+  if(Ep128Emu::does_file_exist(configContentDirTmp.c_str()))
+  {
+    machineDetailedType = VM_config.at("ZX128_TAPE");
+    log_cb(RETRO_LOG_INFO, "VM type forced to ZX\n");
+  }
+  configContentDirTmp = configContentDirFile + "enterprise.ep128cfg";
+  if(Ep128Emu::does_file_exist(configContentDirTmp.c_str()))
+  {
+    machineDetailedType = VM_config.at("EP128_DISK");
+    log_cb(RETRO_LOG_INFO, "VM type forced to EP\n");
+  }
+
+  if(machineDetailedType == VM_config.at("TVC64_DISK") || machineDetailedType == VM_config.at("TVC64_FILE")
+     || machineDetailedType == VM_config.at("TVC64_TAPE"))
   {
     machineType = MACHINE_TVC;
     log_cb(RETRO_LOG_INFO, "Emulated machine: TVC\n");
     configBaseFile = configBaseFile + "tvc.ep128cfg";
+    configContentDirFile = configContentDirFile + "tvc.ep128cfg";
   }
   else if(machineDetailedType == VM_config.at("CPC_DISK") || machineDetailedType == VM_config.at("CPC_TAPE"))
   {
     machineType = MACHINE_CPC;
     log_cb(RETRO_LOG_INFO, "Emulated machine: CPC\n");
     configBaseFile = configBaseFile + "cpc.ep128cfg";
+    configContentDirFile = configContentDirFile + "cpc.ep128cfg";
   }
   else if(machineDetailedType == VM_config.at("ZX16_TAPE")  || machineDetailedType == VM_config.at("ZX16_FILE") ||
           machineDetailedType == VM_config.at("ZX48_TAPE")  || machineDetailedType == VM_config.at("ZX48_FILE") ||
@@ -74,11 +108,13 @@ LibretroCore::LibretroCore(retro_log_printf_t log_cb_, int machineDetailedType_,
     machineType = MACHINE_ZX;
     log_cb(RETRO_LOG_INFO, "Emulated machine: ZX\n");
     configBaseFile = configBaseFile + "zx.ep128cfg";
+    configContentDirFile = configContentDirFile + "zx.ep128cfg";
   }
   else
   {
     log_cb(RETRO_LOG_INFO, "Emulated machine: EP\n");
     configBaseFile = configBaseFile + "enterprise.ep128cfg";
+    configContentDirFile = configContentDirFile + "enterprise.ep128cfg";
   }
   if(machineDetailedType == VM_config.at("VM_CONFIG_UNKNOWN"))
   {
@@ -87,6 +123,7 @@ LibretroCore::LibretroCore(retro_log_printf_t log_cb_, int machineDetailedType_,
   }
 
   audioOutput = new Ep128Emu::AudioOutput_libretro();
+  //audioOutput->setOutputFile("/tmp/core_sound.wav");
   w = new Ep128Emu::LibretroDisplay(32, 32, EP128EMU_LIBRETRO_SCREEN_WIDTH, EP128EMU_LIBRETRO_SCREEN_HEIGHT, "", useHalfFrame);
   if(machineType == MACHINE_TVC)
   {
@@ -126,11 +163,18 @@ LibretroCore::LibretroCore(retro_log_printf_t log_cb_, int machineDetailedType_,
     log_cb(RETRO_LOG_INFO, "Loading system wide configuration file: %s\n",configBaseFile.c_str());
     config->loadState(configBaseFile.c_str(),false);
   }
-  if (cfgFile[0])
+  if(Ep128Emu::does_file_exist(configContentDirFile.c_str()))
   {
-    log_cb(RETRO_LOG_INFO, "Loading content specific configuration file: %s\n",configBaseFile.c_str());
+    log_cb(RETRO_LOG_INFO, "Loading content dir wide configuration file: %s\n",configContentDirFile.c_str());
+    config->loadState(configContentDirFile.c_str(),false);
+  }
+  if (useCfgFile)
+  {
+    log_cb(RETRO_LOG_INFO, "Loading content specific configuration file: %s\n",cfgFile);
     config->loadState(cfgFile,false);
   }
+
+  startSequence = startSequence_;
 
   // Check if the forced configuration matches the main VM type.
   if (config->machineDetailedType != "")
@@ -152,11 +196,14 @@ LibretroCore::LibretroCore(retro_log_printf_t log_cb_, int machineDetailedType_,
   {
     bool is_EP64 = (machineDetailedType  == VM_config.at("EP64_DISK")  || machineDetailedType == VM_config.at("EP64_FILE") ||
                     machineDetailedType  == VM_config.at("EP64_TAPE")  || machineDetailedType == VM_config.at("EP64_FILE_DTF") ||
-                    machineDetailedType  == VM_config.at("EP64_TAPE_NOCART")) ? true : false;
+                    machineDetailedType  == VM_config.at("EP64_TAPE_NOCART") || machineDetailedType  == VM_config.at("EP64_DISK_ISDOS")) ? true : false;
     bool use_file = (machineDetailedType == VM_config.at("EP128_FILE") || machineDetailedType == VM_config.at("EP64_FILE")) ? true : false;
-    bool use_disk = (machineDetailedType == VM_config.at("EP128_DISK") || machineDetailedType == VM_config.at("EP64_DISK")) ? true : false;
+    bool use_disk = (machineDetailedType == VM_config.at("EP128_DISK") || machineDetailedType == VM_config.at("EP64_DISK") ||
+                     machineDetailedType == VM_config.at("EP128_DISK_ISDOS") || machineDetailedType == VM_config.at("EP64_DISK_ISDOS")) ? true : false;
+    bool use_hdd =  machineDetailedType  == VM_config.at("EP128_HDD") ? true : false;
     bool use_dtf = (machineDetailedType  == VM_config.at("EP128_FILE_DTF") || machineDetailedType == VM_config.at("EP64_FILE_DTF")) ? true : false;
     bool use_cartridge = (machineDetailedType  == VM_config.at("EP128_TAPE_NOCART") || machineDetailedType  == VM_config.at("EP64_TAPE_NOCART")) ? false : true;
+    bool use_isdos = (machineDetailedType == VM_config.at("EP128_DISK_ISDOS") || machineDetailedType  == VM_config.at("EP64_DISK_ISDOS")) ? true : false;
 
     if (is_EP64)
       config->memory.ram.size=64;
@@ -165,63 +212,59 @@ LibretroCore::LibretroCore(retro_log_printf_t log_cb_, int machineDetailedType_,
     if (enhancedRom)
     {
       bootframes = 20*10;
-      config->memory.rom[0x00].file=romBasePath+"exos24uk.rom";
+      config->memory.rom[0x00].file="exos24uk.rom";
       config->memory.rom[0x00].offset=0;
-      config->memory.rom[0x01].file=romBasePath+"exos24uk.rom";
+      config->memory.rom[0x01].file="exos24uk.rom";
       config->memory.rom[0x01].offset=16384;
-      config->memory.rom[0x02].file=romBasePath+"exos24uk.rom";
+      config->memory.rom[0x02].file="exos24uk.rom";
       config->memory.rom[0x02].offset=32768;
-      config->memory.rom[0x03].file=romBasePath+"exos24uk.rom";
+      config->memory.rom[0x03].file="exos24uk.rom";
       config->memory.rom[0x03].offset=49152;
     }
     else if (is_EP64)
     {
       bootframes = 30*10;
-      config->memory.rom[0x00].file=romBasePath+"exos20.rom";
+      config->memory.rom[0x00].file="exos20.rom";
       config->memory.rom[0x00].offset=0;
-      config->memory.rom[0x01].file=romBasePath+"exos20.rom";
+      config->memory.rom[0x01].file="exos20.rom";
       config->memory.rom[0x01].offset=16384;
     }
     else
     {
       bootframes = 40*10;
-      config->memory.rom[0x00].file=romBasePath+"exos21.rom";
+      config->memory.rom[0x00].file="exos21.rom";
       config->memory.rom[0x00].offset=0;
-      config->memory.rom[0x01].file=romBasePath+"exos21.rom";
+      config->memory.rom[0x01].file="exos21.rom";
       config->memory.rom[0x01].offset=16384;
     }
     if(contentLocale == LOCALE_HUN)
     {
       // Locale support: HUN ROM goes to segment 4 and then Basic goes to segment 5
-      config->memory.rom[0x04].file=romBasePath+"hun.rom";
+      config->memory.rom[0x04].file="hun.rom";
       config->memory.rom[0x04].offset=0;
       if (use_cartridge) {
         if (is_EP64)
-          config->memory.rom[0x05].file=romBasePath+"basic20.rom";
+          config->memory.rom[0x05].file="basic20.rom";
         else
-          config->memory.rom[0x05].file=romBasePath+"basic21.rom";
+          config->memory.rom[0x05].file="basic21.rom";
         config->memory.rom[0x05].offset=0;
       }
-      // HFONT is used from epdos rom
-      config->memory.rom[0x06].file=romBasePath+"epd19hft.rom";
+      // HFONT is used from epdos rom (and CLKOFF, as it is not present after this 1.6f version)
+      config->memory.rom[0x06].file="epdos16f.rom";
       config->memory.rom[0x06].offset=0;
-      config->memory.rom[0x07].file=romBasePath+"epd19hft.rom";
+      config->memory.rom[0x07].file="epdos16f.rom";
       config->memory.rom[0x07].offset=16384;
-      config->memory.rom[0x40].file=romBasePath+"zt19hfnt.rom";
-      config->memory.rom[0x40].offset=0;
-      config->memory.rom[0x41].file=romBasePath+"zt19hfnt.rom";
-      config->memory.rom[0x41].offset=16384;
     }
     else if(contentLocale == LOCALE_GER)
     {
       // Locale support: BRD ROM goes to segment 4 and then Basic goes to segment 5
-      config->memory.rom[0x04].file=romBasePath+"brd.rom";
+      config->memory.rom[0x04].file="brd.rom";
       config->memory.rom[0x04].offset=0;
       if (use_cartridge) {
         if (is_EP64)
-          config->memory.rom[0x05].file=romBasePath+"basic20.rom";
+          config->memory.rom[0x05].file="basic20.rom";
         else
-          config->memory.rom[0x05].file=romBasePath+"basic21.rom";
+          config->memory.rom[0x05].file="basic21.rom";
         config->memory.rom[0x05].offset=0;
       }
     }
@@ -229,51 +272,76 @@ LibretroCore::LibretroCore(retro_log_printf_t log_cb_, int machineDetailedType_,
     {
       if (use_cartridge) {
         if (is_EP64)
-          config->memory.rom[0x04].file=romBasePath+"basic20.rom";
+          config->memory.rom[0x04].file="basic20.rom";
         else
-          config->memory.rom[0x05].file=romBasePath+"basic21.rom";
+          config->memory.rom[0x05].file="basic21.rom";
         config->memory.rom[0x04].offset=0;
       }
     }
 
     if(use_file || use_dtf)
     {
-      config->memory.rom[0x10].file=romBasePath+"epfileio.rom";
+      config->memory.rom[0x10].file="epfileio.rom";
       config->memory.rom[0x10].offset=0;
       if(use_dtf)
       {
-        config->memory.rom[0x40].file=romBasePath+"zt19uk.rom";
+        config->memory.rom[0x40].file="zt19uk.rom";
         config->memory.rom[0x40].offset=0;
-        config->memory.rom[0x41].file=romBasePath+"zt19uk.rom";
+        config->memory.rom[0x41].file="zt19uk.rom";
         config->memory.rom[0x41].offset=16384;
       }
     }
-    if(use_file || use_disk)
+    if(use_isdos)
     {
-      config->memory.rom[0x20].file=romBasePath+"exdos13.rom";
+      config->memory.rom[0x20].file="exdos14isdos10uk.rom";
       config->memory.rom[0x20].offset=0;
-      config->memory.rom[0x21].file=romBasePath+"exdos13.rom";
+      config->memory.rom[0x21].file="exdos14isdos10uk.rom";
       config->memory.rom[0x21].offset=16384;
+      startSequence += " \xff\xff\xff\xff\xff\xff\xff\xff\xff\xff""\x27""isdos\r""\xff\xff\xff\xff\xff\xff\xff""dir\r";
+    }
+    else if(use_file || use_disk || use_hdd)
+    {
+      config->memory.rom[0x20].file="exdos13.rom";
+      config->memory.rom[0x20].offset=0;
+      config->memory.rom[0x21].file="exdos13.rom";
+      config->memory.rom[0x21].offset=16384;
+    }
+    if(use_hdd)
+    {
+      config->memory.ram.size=640;
+      config->memory.rom[0x00].file="exos24uk.rom";
+      config->memory.rom[0x00].offset=0;
+      config->memory.rom[0x01].file="exos24uk.rom";
+      config->memory.rom[0x01].offset=16384;
+      config->memory.rom[0x02].file="exos24uk.rom";
+      config->memory.rom[0x02].offset=32768;
+      config->memory.rom[0x03].file="exos24uk.rom";
+      config->memory.rom[0x03].offset=49152;
+      config->memory.rom[0x42].file="ide12.rom";
+      config->memory.rom[0x42].offset=0;
     }
   }
   else if(machineType == MACHINE_TVC)
   {
     bootframes = 50*10;
     config->memory.ram.size=128;
-    config->memory.rom[0x00].file=romBasePath+"tvc22_sys.rom";
+    config->memory.rom[0x00].file="tvc22_sys.rom";
     config->memory.rom[0x00].offset=0;
-    config->memory.rom[0x02].file=romBasePath+"tvc22_ext.rom";
+    config->memory.rom[0x02].file="tvc22_ext.rom";
     config->memory.rom[0x02].offset=0;
     if(machineDetailedType == VM_config.at("TVC64_FILE"))
     {
-      config->memory.rom[0x04].file=romBasePath+"tvcfileio.rom";
+      config->memory.rom[0x04].file="tvcfileio.rom";
       config->memory.rom[0x04].offset=0;
     }
     if(machineDetailedType == VM_config.at("TVC64_DISK"))
     {
-      config->memory.rom[0x03].file=romBasePath+"tvc_dos12d.rom";
+      config->memory.rom[0x03].file="tvc_dos12d.rom";
       config->memory.rom[0x03].offset=0;
     }
+
+    /*config->memory.rom[0x05].file="TVC-GameCard-r1229.rom";
+    config->memory.rom[0x05].offset=0;*/
   }
   else if(machineType == MACHINE_CPC)
   {
@@ -282,31 +350,31 @@ LibretroCore::LibretroCore(retro_log_printf_t log_cb_, int machineDetailedType_,
     if(machineDetailedType == VM_config.at("CPC_464_TAPE"))
     {
       config->memory.ram.size=64;
-      config->memory.rom[0x10].file=romBasePath+"cpc464.rom";
+      config->memory.rom[0x10].file="cpc464.rom";
       config->memory.rom[0x10].offset=0;
-      config->memory.rom[0x00].file=romBasePath+"cpc464.rom";
+      config->memory.rom[0x00].file="cpc464.rom";
       config->memory.rom[0x00].offset=16384;
     }
     else if(machineDetailedType == VM_config.at("CPC_664_DISK"))
     {
       config->memory.ram.size=64;
-      config->memory.rom[0x10].file=romBasePath+"cpc664.rom";
+      config->memory.rom[0x10].file="cpc664.rom";
       config->memory.rom[0x10].offset=0;
-      config->memory.rom[0x00].file=romBasePath+"cpc664.rom";
+      config->memory.rom[0x00].file="cpc664.rom";
       config->memory.rom[0x00].offset=16384;
     }
     else
     {
       // 6128 as default
       config->memory.ram.size=128;
-      config->memory.rom[0x10].file=romBasePath+"cpc6128.rom";
+      config->memory.rom[0x10].file="cpc6128.rom";
       config->memory.rom[0x10].offset=0;
-      config->memory.rom[0x00].file=romBasePath+"cpc6128.rom";
+      config->memory.rom[0x00].file="cpc6128.rom";
       config->memory.rom[0x00].offset=16384;
     }
     if(machineDetailedType == VM_config.at("CPC_DISK") || machineDetailedType == VM_config.at("CPC_664_DISK"))
     {
-      config->memory.rom[0x07].file=romBasePath+"cpc_amsdos.rom";
+      config->memory.rom[0x07].file="cpc_amsdos.rom";
       config->memory.rom[0x07].offset=0;
     }
 
@@ -329,79 +397,17 @@ LibretroCore::LibretroCore(retro_log_printf_t log_cb_, int machineDetailedType_,
 
     if(machineDetailedType == VM_config.at("ZX128_TAPE") || machineDetailedType == VM_config.at("ZX128_FILE"))
     {
-      config->memory.rom[0x00].file=romBasePath+"zx128.rom";
+      config->memory.rom[0x00].file="zx128.rom";
       config->memory.rom[0x00].offset=0;
-      config->memory.rom[0x01].file=romBasePath+"zx128.rom";
+      config->memory.rom[0x01].file="zx128.rom";
       config->memory.rom[0x01].offset=16384;
     }
     else
     {
-      config->memory.rom[0x00].file=romBasePath+"zx48.rom";
+      config->memory.rom[0x00].file="zx48.rom";
       config->memory.rom[0x00].offset=0;
     }
   }
-  // ROM validity check: scan ROM definitions and check if files can be be found.
-  // If not, try to use replacement file
-  for(int i=0; i<68; i++)
-  {
-    if(config->memory.rom[i].file.length()>0)
-    {
-      if(!Ep128Emu::does_file_exist(config->memory.rom[i].file.c_str()))
-      {
-        std::map< std::string, std::string >::const_iterator  iter_altrom;
-        std::string romShortName;
-        int page_index = config->memory.rom[i].offset / 16384;
-        std::string romPageName(std::to_string(page_index));
-        std::string replacementFullName;
-#ifdef WIN32
-        size_t idx = config->memory.rom[i].file.rfind('\\');
-#else
-        size_t idx = config->memory.rom[i].file.rfind('/');
-#endif
-        if(idx != std::string::npos)
-        {
-          romShortName = config->memory.rom[i].file.substr(idx+1);
-          romPageName = config->memory.rom[i].file.substr(idx+1) + "_p" + romPageName;
-        }
-        else
-        {
-          log_cb(RETRO_LOG_ERROR, "Invalid ROM name: %s \n",config->memory.rom[i].file.c_str());
-          throw Ep128Emu::Exception("ROM file not found!");
-        }
-
-        bool romFound = false;
-
-        for (iter_altrom = rom_names_ep128emu_tosec.begin(); iter_altrom != rom_names_ep128emu_tosec.end(); ++iter_altrom)
-        {
-          if ((*iter_altrom).first == romShortName || (*iter_altrom).first == romPageName )
-          {
-            replacementFullName = (*iter_altrom).second.c_str();
-            replacementFullName = romBasePath + replacementFullName;
-            if(Ep128Emu::does_file_exist(replacementFullName.c_str()))
-            {
-              log_cb(RETRO_LOG_INFO, "ROM file alternative found: %s => %s\n",romPageName.c_str(), (*iter_altrom).second.c_str());
-              config->memory.rom[i].file = replacementFullName;
-              romFound = true;
-              // If split ROM is used, remove offset.
-              if ((*iter_altrom).first == romPageName)
-                config->memory.rom[i].offset=0;
-              break;
-            }
-            else
-            {
-              log_cb(RETRO_LOG_DEBUG, "ROM file alternative not found: %s => %s\n",romShortName.c_str(),replacementFullName.c_str());
-            }
-          }
-        }
-        if(!romFound)
-        {
-          log_cb(RETRO_LOG_ERROR, "ROM file or any alternative not found: %s \n",config->memory.rom[i].file.c_str());
-          throw Ep128Emu::Exception("ROM file not found!");
-        }
-      }
-    }
-  }
-  config->memoryConfigurationChanged = true;
 
   if(machineType == MACHINE_EP)
   {
@@ -454,17 +460,105 @@ LibretroCore::LibretroCore(retro_log_printf_t log_cb_, int machineDetailedType_,
   {
     config->loadState(configBaseFile.c_str(),false);
   }
+  if(Ep128Emu::does_file_exist(configContentDirFile.c_str()))
+  {
+    config->loadState(configContentDirFile.c_str(),false);
+  }
   // highest: content-specific file
-  if (cfgFile[0])
+  if (useCfgFile)
   {
     config->loadState(cfgFile,false);
   }
 
+  // ROM validity check: scan ROM definitions and check if files can be be found.
+  // If not, try to use replacement file
+  for(int i=0; i<68; i++)
+  {
+    if(config->memory.rom[i].file.length()>0)
+    {
+      // Prepend romBasePath if the rom name is not a path already (useful for rom settings read from .ep128cfg)
+#ifdef WIN32
+      size_t idx = config->memory.rom[i].file.rfind('\\');
+#else
+      size_t idx = config->memory.rom[i].file.rfind('/');
+#endif
+      if(idx == std::string::npos)
+      {
+        config->memory.rom[i].file=romBasePath+config->memory.rom[i].file;
+      }
+      
+      if(!Ep128Emu::does_file_exist(config->memory.rom[i].file.c_str()))
+      {
+        std::map< std::string, std::string >::const_iterator  iter_altrom;
+        std::string romShortName;
+        int page_index = config->memory.rom[i].offset / 16384;
+        std::string romPageName(std::to_string(page_index));
+        std::string replacementFullName;
+#ifdef WIN32
+        size_t idx = config->memory.rom[i].file.rfind('\\');
+#else
+        size_t idx = config->memory.rom[i].file.rfind('/');
+#endif
+        if(idx != std::string::npos)
+        {
+          romShortName = config->memory.rom[i].file.substr(idx+1);
+          romPageName = config->memory.rom[i].file.substr(idx+1) + "_p" + romPageName;
+        }
+        else
+        {
+          log_cb(RETRO_LOG_ERROR, "Invalid ROM name: %s \n",config->memory.rom[i].file.c_str());
+          throw Ep128Emu::Exception("ROM file not found!");
+        }
+
+        bool romFound = false;
+
+        for (iter_altrom = rom_names_ep128emu_tosec.begin(); iter_altrom != rom_names_ep128emu_tosec.end(); ++iter_altrom)
+        {
+          if ((*iter_altrom).first == romShortName || (*iter_altrom).first == romPageName )
+          {
+            replacementFullName = (*iter_altrom).second.c_str();
+            replacementFullName = romBasePath + replacementFullName;
+            if(Ep128Emu::does_file_exist(replacementFullName.c_str()))
+            {
+              log_cb(RETRO_LOG_INFO, "ROM file alternative found: %s => %s\n",romPageName.c_str(), (*iter_altrom).second.c_str());
+              config->memory.rom[i].file = replacementFullName;
+              romFound = true;
+              // If split ROM is used, remove offset.
+              if ((*iter_altrom).first == romPageName)
+                config->memory.rom[i].offset=0;
+              break;
+            }
+            else
+            {
+              //log_cb(RETRO_LOG_DEBUG, "ROM file alternative not found: %s => %s\n",romShortName.c_str(),replacementFullName.c_str());
+            }
+          }
+        }
+        if(!romFound)
+        {
+          log_cb(RETRO_LOG_DEBUG, "ROM file or any alternative not found: %s \n",config->memory.rom[i].file.c_str());
+          replacementFullName = "_default_" + romShortName;
+          config->memory.rom[i].file = replacementFullName;
+          std::map<std::string, const unsigned char*>::const_iterator  iter_builtin_rom;
+          iter_builtin_rom = Ep128Emu::builtin_rom.find(replacementFullName);
+          if (iter_builtin_rom == Ep128Emu::builtin_rom.end()) {
+            throw Ep128Emu::Exception("ROM file not found!");
+          }
+          log_cb(RETRO_LOG_DEBUG, "Using default ROM for: %s \n",config->memory.rom[i].file.c_str());
+        }
+      }
+      else
+      {
+        log_cb(RETRO_LOG_DEBUG, "Loading ROM from system directory: %s \n",config->memory.rom[i].file.c_str());
+      }
+    }
+  }
+  config->memoryConfigurationChanged = true;
+  
   initialize_keyboard_map();
   initialize_joystick_map(std::string(""),std::string(""),std::string(""),-1,
                           joystick_type.at("DEFAULT"), joystick_type.at("DEFAULT"), joystick_type.at("DEFAULT"),
                           joystick_type.at("DEFAULT"), joystick_type.at("DEFAULT"), joystick_type.at("DEFAULT"));
-  startSequence = startSequence_;
   if (config->contentFileName != "")
   {
     bool injectedBeforeStart = false;
@@ -528,7 +622,7 @@ void LibretroCore::initialize_keyboard_map(void)
 
   libretro_to_ep128emu_kbmap[RETROK_n]         = 0x00;
   libretro_to_ep128emu_kbmap[RETROK_OEM_102]   = 0x01; // positional mapping for ISO keyboard: kb í -> EP \ backslash
-  libretro_to_ep128emu_kbmap[RETROK_HOME]      = 0x01; // aux mapping for non-ISO keyboard: kb home -> EP \ backslash
+  libretro_to_ep128emu_kbmap[RETROK_HOME]      = 0x01; // additional mapping for non-ISO keyboard: kb home -> EP \ backslash
   libretro_to_ep128emu_kbmap[RETROK_b]         = 0x02;
   libretro_to_ep128emu_kbmap[RETROK_c]         = 0x03;
   libretro_to_ep128emu_kbmap[RETROK_v]         = 0x04;
@@ -560,8 +654,8 @@ void LibretroCore::initialize_keyboard_map(void)
   libretro_to_ep128emu_kbmap[RETROK_5]         = 0x1C;
   libretro_to_ep128emu_kbmap[RETROK_3]         = 0x1D;
   libretro_to_ep128emu_kbmap[RETROK_2]         = 0x1E;
-  libretro_to_ep128emu_kbmap[RETROK_ESCAPE]    = 0x1F;
   libretro_to_ep128emu_kbmap[RETROK_BACKQUOTE] = 0x1F; // positional mapping for ISO keyboard, kb ` (backquote) -> EP esc
+  libretro_to_ep128emu_kbmap[RETROK_ESCAPE]    = 0x1F; // additional mapping for regular Esc on modern keyboards
 
   libretro_to_ep128emu_kbmap[RETROK_F4]        = 0x20;
   libretro_to_ep128emu_kbmap[RETROK_F8]        = 0x21;
@@ -586,16 +680,16 @@ void LibretroCore::initialize_keyboard_map(void)
   libretro_to_ep128emu_kbmap[RETROK_k]         = 0x32;
   libretro_to_ep128emu_kbmap[RETROK_SEMICOLON] = 0x33;
   libretro_to_ep128emu_kbmap[RETROK_l]         = 0x34;
-  libretro_to_ep128emu_kbmap[RETROK_COLON]     = 0x35; // :
+  libretro_to_ep128emu_kbmap[RETROK_COLON]     = 0x35; // allowing any keyboard with specific colon key
   libretro_to_ep128emu_kbmap[RETROK_QUOTE]     = 0x35; // positional mapping for ISO keyboard, kb ' -> EP :
   libretro_to_ep128emu_kbmap[RETROK_BACKSLASH] = 0x36; // positional mapping for ISO keyboard, kb \ -> EP ]
   //libretro_to_ep128emu_kbmap[???]            = 0x37;
-  libretro_to_ep128emu_kbmap[RETROK_F10]       = 0x38; // STOP
-  libretro_to_ep128emu_kbmap[RETROK_PAUSE]     = 0x38; // STOP
+  libretro_to_ep128emu_kbmap[RETROK_F10]       = 0x38; // STOP -- no positional equivalent
+  libretro_to_ep128emu_kbmap[RETROK_PAUSE]     = 0x38; // STOP -- no positional equivalent
   libretro_to_ep128emu_kbmap[RETROK_DOWN]      = 0x39;
   libretro_to_ep128emu_kbmap[RETROK_RIGHT]     = 0x3A;
   libretro_to_ep128emu_kbmap[RETROK_UP]        = 0x3B;
-  libretro_to_ep128emu_kbmap[RETROK_F9]        = 0x3C; // HOLD
+  libretro_to_ep128emu_kbmap[RETROK_F9]        = 0x3C; // HOLD -- no positional equivalent
   //libretro_to_ep128emu_kbmap[RETROK_SCROLLOCK] = 0x3C; // HOLD - conflicts with "game focus" default
   libretro_to_ep128emu_kbmap[RETROK_LEFT]      = 0x3D;
   libretro_to_ep128emu_kbmap[RETROK_RETURN]    = 0x3E;
@@ -613,7 +707,7 @@ void LibretroCore::initialize_keyboard_map(void)
   libretro_to_ep128emu_kbmap[RETROK_i]         = 0x48;
   //libretro_to_ep128emu_kbmap[???]            = 0x49;
   libretro_to_ep128emu_kbmap[RETROK_o]         = 0x4A;
-  libretro_to_ep128emu_kbmap[RETROK_AT]        = 0x4B; // @
+  libretro_to_ep128emu_kbmap[RETROK_AT]        = 0x4B; // allowing any keyboard with specific "at" key
   libretro_to_ep128emu_kbmap[RETROK_LEFTBRACKET] = 0x4B; // positional mapping for ISO keyboard, kb [ -> EP @
   libretro_to_ep128emu_kbmap[RETROK_p]         = 0x4C;
   libretro_to_ep128emu_kbmap[RETROK_RIGHTBRACKET] = 0x4D; // positional mapping for ISO keyboard, kb ] -> EP [
@@ -626,7 +720,7 @@ void LibretroCore::initialize_keyboard_map(void)
   libretro_to_ep128emu_kbmap[RETROK_KP2]        = 0x72;
   libretro_to_ep128emu_kbmap[RETROK_KP8]        = 0x73;
   libretro_to_ep128emu_kbmap[RETROK_KP0]        = 0x74;
-  // fire 2 and 3 for testing
+  // fire 2 and 3, not really used on Enterprise
   libretro_to_ep128emu_kbmap[RETROK_KP_PERIOD]  = 0x75;
   libretro_to_ep128emu_kbmap[RETROK_KP_PLUS]    = 0x76;
   if(machineType == MACHINE_TVC)
@@ -657,27 +751,27 @@ void LibretroCore::initialize_keyboard_map(void)
   }
   else if (machineType == MACHINE_CPC)
   {
-    /* rshift mapped to enter
-       F0 is Pause
-       F9 is Stop (red)
-       Copy is Insert
-       F Dot is Alt
-       Clear is Delete
-       Delete is Erase */
+    /* CPC extra keys in original ep128emu:
+       rshift mapped to Fn enter
+       Hold to F0
+       Stop to F9
+       Insert to Copy
+       Alt to Fn Dot
+       Delete to Clear
+       Erase to Delete */
 
-    // f10-f9 swap back
+    // f10-f9 swap back (EP default uses F9 for Hold and F10 for Stop)
     libretro_to_ep128emu_kbmap[RETROK_F9]        = 0x38; // map F9 to Fn9
     libretro_to_ep128emu_kbmap[RETROK_F10]       = 0x3C; // map F10 to Fn0
     libretro_to_ep128emu_kbmap[RETROK_F11]       = 0x3F; // map F11 to Fn Dot.
-    // ; ˙ swap for positional mapping
+    // swap semicolon and quote to restore positional mapping
     libretro_to_ep128emu_kbmap[RETROK_SEMICOLON] = 0x35;
     libretro_to_ep128emu_kbmap[RETROK_QUOTE]     = 0x33;
 
     libretro_to_ep128emu_kbmap[RETROK_LALT]      = 0x47; // quasi-positional mapping: lAlt for copy button
     libretro_to_ep128emu_kbmap[RETROK_KP_ENTER]  = 0x45; // map keypad enter to Fn Enter
-    // map rshift back to shift and add End for additional Fn-enter
-    libretro_to_ep128emu_kbmap[RETROK_END]       = 0x45; // map keypad enter to Fn Enter
-    libretro_to_ep128emu_kbmap[RETROK_RSHIFT]    = 0x07; // rshift to lshift
+    libretro_to_ep128emu_kbmap[RETROK_END]       = 0x45; // map End to Fn Enter
+    libretro_to_ep128emu_kbmap[RETROK_RSHIFT]    = 0x07; // rshift to lshift - reverse rshift to Fn Enter default of ep128emu
   }
 
   for(int i=0; i<RETROK_LAST; i++)
@@ -687,7 +781,7 @@ void LibretroCore::initialize_keyboard_map(void)
       if(config->keyboard[libretro_to_ep128emu_kbmap[i]][0] > 0)
       {
         if(config->keyboard[libretro_to_ep128emu_kbmap[i]][1] > 0) {
-         log_cb(RETRO_LOG_WARN, "Triple key mapping, EP scancode 0x%x was set to key %d/%d, replaced by key %d\n",
+         log_cb(RETRO_LOG_WARN, "Triple key mapping, EP scancode 0x%x was set to key %d and %d, second mapping now replaced by key %d\n",
            libretro_to_ep128emu_kbmap[i],config->keyboard[libretro_to_ep128emu_kbmap[i]][0],config->keyboard[libretro_to_ep128emu_kbmap[i]][1],i);
         }
         config->keyboard[libretro_to_ep128emu_kbmap[i]][1] = i;
@@ -739,6 +833,8 @@ void LibretroCore::initialize_joystick_map(std::string zoomKey, std::string info
     update_joystick_map(joystickCodesExt4,4,5);
     // external joystick 5: controller 5 / user 6
     update_joystick_map(joystickCodesExt5,5,5);
+    // Note: Ext6 joystick is not mapped by default to user 7, but it can be activated
+    // simply by selecting it from Quick Menu / Controls.
   }
   inputJoyMap[EPKEY_INFO][0] = RETRO_DEVICE_ID_JOYPAD_L3; // special: info button
   inputJoyMap[EPKEY_ZOOM][0] = RETRO_DEVICE_ID_JOYPAD_R3; // special: fit to content
@@ -912,6 +1008,8 @@ void LibretroCore::update_keyboard(bool down, unsigned keycode, uint32_t charact
   if (convertedKeycode >= 0)
   {
     vmThread->setKeyboardState((uint8_t)convertedKeycode,down);
+  } else if (down && keycode == RETROK_F12) {
+    w->scanBorders = true;
   }
   // TODO: if conversion does not succeed, try to apply literal mapping instead of default positional
   // it requires more work because upstrokes will not have character value so keypresses have to be stored separately
@@ -988,6 +1086,17 @@ void LibretroCore::update_input(retro_input_state_t input_state_cb, retro_enviro
       }
     }
   }
+  // Mouse handling
+  int16_t dX = input_state_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_X);
+  int16_t dY = input_state_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_Y);
+  uint8_t mouseButtonState = 
+    input_state_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_LEFT)   ? 1<<0 : 0 |
+    input_state_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_RIGHT)  ? 1<<1 : 0 |
+    input_state_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_MIDDLE) ? 1<<2 : 0;
+  uint8_t mouseWheelEvent = 
+    input_state_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_WHEELUP  ) ? 1<<0 : 0 |
+    input_state_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_WHEELDOWN) ? 1<<1 : 0;
+  vmThread->setMouseState((int8_t)dX*-1, (int8_t)dY*-1, mouseButtonState, mouseWheelEvent);
   // startSequence handling.
   // Send keyboard input at specific frames (down presses)
   if (startSequenceIndex < startSequence.length())
@@ -1006,6 +1115,10 @@ void LibretroCore::update_input(retro_input_state_t input_state_cb, retro_enviro
       else if((unsigned char)startSequence.at(startSequenceIndex) == 253)
       {
         update_keyboard(true,RETROK_F1,0,0);
+      }
+      else if((unsigned char)startSequence.at(startSequenceIndex) == 252)
+      {
+        update_keyboard(true,RETROK_ESCAPE,0,0);
       }
       else
       {
@@ -1027,6 +1140,10 @@ void LibretroCore::update_input(retro_input_state_t input_state_cb, retro_enviro
       else if((unsigned char)startSequence.at(startSequenceIndex-1) == 253)
       {
         update_keyboard(false,RETROK_F1,0,0);
+      }
+      else if((unsigned char)startSequence.at(startSequenceIndex-1) == 252)
+      {
+        update_keyboard(false,RETROK_ESCAPE,0,0);
       }
       else
       {

@@ -90,6 +90,8 @@ namespace Ep128Emu {
       //   0x00000002: floppy drive 0 green LED is on
       //   0x00000004: IDE drive 0 red LED is on (low priority)
       //   0x0000000C: IDE drive 0 red LED is on (high priority)
+      //   0x00000040: tape red "LED" (input present, negative)
+      //   0x00000080: tape green "LED" (input present, positive)
       //   0x00000100: floppy drive 1 red LED is on
       //   0x00000200: floppy drive 1 green LED is on
       //   0x00000400: IDE drive 1 red LED is on (low priority)
@@ -157,6 +159,13 @@ namespace Ep128Emu {
      */
     virtual void setSIDConfiguration(int n, int model,
                                      double volumeL, double volumeR);
+#endif
+#ifdef ENABLE_SPRITEEXT
+    /*!
+     * Configure sprite extension card,
+     * 'model' can be 0 to disable the emulation, 1 for TVC256++ or 2 for 2DFX.
+     */
+    virtual void setSpriteExtConfiguration(int model);
 #endif
     /*!
      * Set audio output quality.
@@ -472,6 +481,10 @@ namespace Ep128Emu {
      * Returns the segment at page 'n' (0 to 3).
      */
     virtual uint8_t getMemoryPage(int n) const;
+    /*!
+     * Returns a memory pointer to page 'n' (0x00 to 0xFF).
+     */
+    virtual void * getSegmentPtr(int n) const;
     /*!
      * Read a byte from memory. If 'isCPUAddress' is false, bits 14 to 21 of
      * 'addr' define the segment number, while bits 0 to 13 are the offset

@@ -1866,6 +1866,20 @@ namespace Ep128 {
 
 #endif
 
+#ifdef ENABLE_SPRITEEXT
+  void Ep128VM::setSpriteExtConfiguration(int model)
+  {
+    // for Enterprise, there is only 2DFX or none
+    if (model <= 0 || model == 1 || model > 2) {
+/*      if (sidEnabled) {
+        setCallback(&sidCallback, this, false);
+        sidEnabled = false;*/
+      }
+      model = 0;
+      spriteExtModel = (uint8_t) model;
+  }
+#endif
+
   void Ep128VM::setCPUFrequency(size_t freq_)
   {
     // NOTE: Z80 frequency should always be greater than NICK frequency,
@@ -2181,6 +2195,11 @@ namespace Ep128 {
       n = n << 8;
       n |= uint32_t(floppyDrives[i].getLEDState());
     }
+    if (haveTape() && getIsTapeMotorOn()) {
+      //   0x00000080: tape red "LED" (input present)
+      //   0x00000040: tape green "LED" (level present)
+      n |= uint32_t(dave.getTapeInput());
+    }
 #ifdef ENABLE_SDEXT
     n = n | sdext.getLEDState();
 #endif
@@ -2336,6 +2355,13 @@ namespace Ep128 {
   uint8_t Ep128VM::getMemoryPage(int n) const
   {
     return memory.getPage(uint8_t(n & 3));
+  }
+
+  void * Ep128VM::getSegmentPtr(int n) const
+  {
+    if (memory.isSegmentRAM(uint8_t(n & 0xFF)))
+      return memory.getSegmentPtr(uint8_t(n & 0xFF));
+    return nullptr;
   }
 
   uint8_t Ep128VM::readMemory(uint32_t addr, bool isCPUAddress) const

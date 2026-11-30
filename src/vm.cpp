@@ -253,6 +253,13 @@ namespace Ep128Emu {
   }
 #endif
 
+#ifdef ENABLE_SPRITEEXT
+  void VirtualMachine::setSpriteExtConfiguration(int model)
+  {
+    (void) model;
+  }
+#endif
+
   void VirtualMachine::setAudioOutputHighQuality(bool useHighQualityResample)
   {
     if (useHighQualityResample != audioOutputHighQuality) {
@@ -688,6 +695,12 @@ namespace Ep128Emu {
   {
     (void) n;
     return 0x00;
+  }
+
+  void * VirtualMachine::getSegmentPtr(int n) const
+  {
+    (void) n;
+    return nullptr;
   }
 
   uint8_t VirtualMachine::readMemory(uint32_t addr, bool isCPUAddress) const
