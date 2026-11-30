@@ -46,7 +46,7 @@ LibretroCore::LibretroCore(retro_log_printf_t log_cb_, int machineDetailedType_,
     config(NULL)
 {
   std::string romBasePath(romDirectory_);
-  std::string configBaseFile(romDirectory_);
+  std::string configBaseFile;
   std::string configContentDirFile;
   std::string configContentDirTmp;
   std::string configOrigFilename(cfgFile);
@@ -54,10 +54,12 @@ LibretroCore::LibretroCore(retro_log_printf_t log_cb_, int machineDetailedType_,
   
 #ifdef WIN32
   romBasePath.append("\\ep128emu\\roms\\");
-  configBaseFile.append("\\ep128emu\\config\\");
+  configBaseFile = std::string(romDirectory_) + "\\ep128emu\\config\\";
 #else
-//  romBasePath.append("/ep128emu/roms/");
-//  configBaseFile.append("/ep128emu/config/");
+  // Provenance keeps ROMs and system configuration directly in its BIOS directory.
+  if (!romBasePath.empty() && romBasePath.back() != '/')
+    romBasePath += '/';
+  configBaseFile = romBasePath;
 #endif
 // check for existence of content dir cfg file, and override machineType accordingly
 
