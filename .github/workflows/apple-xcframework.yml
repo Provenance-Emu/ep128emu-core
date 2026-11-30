@@ -4,6 +4,7 @@ on:
     paths:
       - .github/workflows/apple-xcframework.yml
       - scripts/build-apple-xcframework.sh
+      - scripts/publish-apple-release.sh
   push:
     tags: ['apple-*']
 
@@ -31,12 +32,11 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: libep128emu-xcframework
-      - run: |
-          sha256sum -c SHA256SUMS
-          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes libep128emu.xcframework.zip SOURCE_COMMIT SHA256SUMS
+          path: dist
+      - run: scripts/publish-apple-release.sh "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" dist libep128emu.xcframework.zip
         env:
           GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
