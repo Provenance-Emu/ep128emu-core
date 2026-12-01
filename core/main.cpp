@@ -1,12 +1,12 @@
 /* TODO
 
-crash at save state when memory is extended (Sword of Ianna)
-double free crash at new game load sometimes
+double free crash at new game load / exit sometimes
 save state for speaker and mono states
   new snapshot version
 emscripten - initial memory problem
+input descriptors
 other builds
-database
+cpc defender of the crown disk image load
 
 hw and joystick support detection from tzx / cdt
   http://k1.spdns.de/Develop/Projects/zasm/Info/TZX%20format.html
@@ -34,14 +34,13 @@ ep128cfg support player 2 mapping
 info msg for other players
 tzx format 0x18 compressed square wave (1 x cpc tosec, 3x zx tosec), 0x19 (~40 x zx tosec)
 tzx trainer support: ~20 out of all zx tosec, and 1 from cpc tosec
-EP IDE support
 demo record/play
 support for content in zip
-EP Mouse support
 achievement support
-test mp3 support with sndfile 1.1 - cmake won't find lame / mpeg123 when compiling libsndfile
-led driver for tape / disk loading - see comments inside
-
+test mp3 support with sndfile 1.1
+led driver for tape loading - see comments inside
+enable SID emulation for ep and tvc256
+enable SDEXT emulation for ep and tvc
 */
 
 
@@ -113,6 +112,7 @@ unsigned maxUsers;
 bool maxUsersSupported = true;
 
 unsigned diskIndex = 0;
+unsigned diskIndexInitial = 0;
 unsigned diskCount = 1;
 #define MAX_DISK_COUNT 10
 std::string diskPaths[MAX_DISK_COUNT];
@@ -121,6 +121,8 @@ bool diskEjected = false;
 
 bool tapeContent = false;
 bool diskContent = false;
+bool hddContent  = false;
+bool cartContent = false;
 bool fileContent = false;
 
 Ep128Emu::VMThread              *vmThread    = (Ep128Emu::VMThread *) 0;
@@ -178,17 +180,22 @@ static void update_led_interface(void)
    unsigned int l            = 0;
 
    // TODO: power LED should go off during reset (even though original machine had no such thing)
-   led_state[0] = 1;
-   if (core)
-      led_state[1] = core->vm->getFloppyDriveLEDState() ? 1 : 0;
-   else
+   // TODO: LED 0/1 could be used for red/green replication of load indicators. LED0 does not work yet.
+   if (core) {
+      led_state[1] = core->vm->getFloppyDriveLEDState() & 0xFFFFFFBF ? 1 : 0;
+      led_state[0] = core->vm->getFloppyDriveLEDState() & 0x00000040 ? 1 : 0;
+   }
+   else {
       led_state[1] = 0;
+      led_state[0] = 1;
+   }
+   
 
    for (l = 0; l < sizeof(led_state)/sizeof(led_state[0]); l++)
    {
       if (retro_led_state[l] != led_state[l])
       {
-         log_cb(RETRO_LOG_DEBUG, "LED control: change LED nr. %d (%d)->(%d)\n",l,retro_led_state[l],led_state[l]);
+         /*log_cb(RETRO_LOG_DEBUG, "LED control: change LED nr. %d (%d)->(%d)\n",l,retro_led_state[l],led_state[l]);*/
          retro_led_state[l] = led_state[l];
          led_state_cb(l, led_state[l]);
       }
@@ -352,6 +359,8 @@ static bool set_image_index_cb(unsigned index) {
         log_cb(RETRO_LOG_DEBUG, "Disk control: new file is %s\n",diskPaths[index].c_str());
      }
      config->applySettings();
+     if(tapeContent || config->tape.forceMotorOn)
+        core->vm->tapePlay();
     }
   }
   return true;
@@ -390,7 +399,11 @@ static bool add_image_index_cb(void) {
  * Returns 'false' if index or 'path' are invalid, or core
  * does not support this functionality
  */
-static bool set_initial_image_cb(unsigned index, const char *path) {return false;}
+static bool set_initial_image_cb(unsigned index, const char *path) {
+  log_cb(RETRO_LOG_DEBUG, "Disk control: set initial image index to %d\n",diskCount);
+  diskIndexInitial = index;
+  return true;
+}
 
 /* Fetches the path of the specified disk image file.
  * Returns 'false' if index is invalid (index >= get_num_images())
@@ -513,12 +526,12 @@ void retro_init(void)
   if(environ_cb(RETRO_ENVIRONMENT_GET_LED_INTERFACE, &led_interface)) {
    if (led_interface.set_led_state && !led_state_cb) {
       led_state_cb = led_interface.set_led_state;
-      log_cb(RETRO_LOG_INFO, "LED interface supported\n");
+      log_cb(RETRO_LOG_DEBUG, "LED interface supported\n");
     } else {
-      log_cb(RETRO_LOG_INFO, "LED interface not supported\n");
+      log_cb(RETRO_LOG_DEBUG, "LED interface not supported\n");
     }
   } else {
-    log_cb(RETRO_LOG_INFO, "LED interface not present\n");
+    log_cb(RETRO_LOG_DEBUG, "LED interface not present\n");
   }
 
   const char *system_dir = NULL;
@@ -595,10 +608,30 @@ void retro_init(void)
   timeBeginPeriod(1U);
 #endif
   log_cb(RETRO_LOG_DEBUG, "Creating core...\n");
-  core = new Ep128Emu::LibretroCore(log_cb, Ep128Emu::VM_config.at("EP128_DISK"), Ep128Emu::LOCALE_UK, canSkipFrames, retro_system_bios_directory, retro_system_save_directory,"","",useHalfFrame, enhancedRom);
+  core = new Ep128Emu::LibretroCore(log_cb, Ep128Emu::VM_config.at("EP128_DISK"), Ep128Emu::LOCALE_UK, canSkipFrames, retro_system_bios_directory, retro_system_save_directory,"","",false,useHalfFrame, enhancedRom);
   config = core->config;
   config->setErrorCallback(&cfgErrorFunc, (void *) 0);
   vmThread = core->vmThread;
+
+
+  if (core->machineDetailedType == Ep128Emu::VM_config.at("EP128_TAPE")) {
+    tapeContent = true;
+    log_cb(RETRO_LOG_DEBUG, "Tape content override\n");
+  } 
+  else if (core->machineDetailedType == Ep128Emu::VM_config.at("EP128_FILE")) {
+    fileContent = true;
+    log_cb(RETRO_LOG_DEBUG, "File content override\n");
+    core->vm->setFileNameCallback(&fileNameCallback, NULL);
+    config->fileioSettingsChanged = true;
+    config->vm.enableFileIO=true;
+    config->vmConfigurationChanged = true;
+    config->applySettings();
+  } 
+  else {
+    diskContent = true;
+    log_cb(RETRO_LOG_DEBUG, "Disk content assumed\n");
+  }
+
   check_variables();
   log_cb(RETRO_LOG_DEBUG, "Starting core...\n");
   core->start();
@@ -620,12 +653,12 @@ void retro_get_system_info(struct retro_system_info *info)
 {
   memset(info, 0, sizeof(*info));
   info->library_name     = "ep128emu";
-  info->library_version  = "v1.2.7";
+  info->library_version  = "v1.2.13";
   info->need_fullpath    = true;
 #ifndef EXCLUDE_SOUND_LIBS
-  info->valid_extensions = "img|dsk|tap|dtf|com|trn|128|bas|cas|cdt|tzx|wav|tvcwav|mp3|.";
+  info->valid_extensions = "img|dsk|vhd|tap|dtf|com|trn|128|bas|cas|crt|cdt|tzx|wav|tvcwav|mp3|.";
 #else
-  info->valid_extensions = "img|dsk|tap|dtf|com|trn|128|bas|cas|cdt|tzx|wav|tvcwav|.";
+  info->valid_extensions = "img|dsk|vhd|tap|dtf|com|trn|128|bas|cas|crt|cdt|tzx|wav|tvcwav|.";
 #endif // EXCLUDE_SOUND_LIBS
 }
 
@@ -737,7 +770,9 @@ static void audio_callback_batch(void)
   //printf("sending frames: %d exp %d frame_time: %d\n",nFrames,exp, curr_frame_time);
   //if (nFrames != exp)
   // printf("sending diff frames: %d exp %d frame_time: %d\n",nFrames,exp, curr_frame_time);
-  audio_batch_cb((int16_t*)audioBuffer, nFrames);
+  exp = nFrames;
+  while (exp -= audio_batch_cb((int16_t*)audioBuffer, exp)) {}
+  // audio_batch_cb((int16_t*)audioBuffer, nFrames);
 }
 
 void retro_run(void)
@@ -831,6 +866,7 @@ bool retro_load_game(const struct retro_game_info *info)
     std::string contentBasename;
     std::string configFile;
     std::string configFileExt(".ep128cfg");
+    bool useConfigFile = false;
 
     size_t idx = filename.rfind('.');
     if(idx != std::string::npos)
@@ -863,20 +899,23 @@ bool retro_load_game(const struct retro_game_info *info)
 
     if(Ep128Emu::does_file_exist(configFile.c_str()))
     {
+      useConfigFile = true;
       log_cb(RETRO_LOG_INFO, "Content specific configuration file: %s \n",configFile.c_str());
     }
     else
     {
-      configFile = "";
+      useConfigFile = false;
       log_cb(RETRO_LOG_DEBUG, "No content specific config file exists\n");
     }
 
     std::string diskExt = "img";
     std::string tapeExt = "tap";
+    std::string hddExt  = "vhd";
     std::string tapeExtEp = "ept";
     std::string fileExtDtf = "dtf";
     std::string fileExtTvc = "cas";
     std::string diskExtTvc = "dsk";
+    std::string cartExtTvc = "crt";
     //std::string tapeExtSnd = "notwav";
     //std::string tapeExtZx = "tzx";
     std::string fileExtZx = "tap";
@@ -916,9 +955,11 @@ bool retro_load_game(const struct retro_game_info *info)
     static const char *TAPirFileMagic = "\x00\x6A\xFF";
     static const char *waveFileMagic = "RIFF";
     static const char *tzxFileMagic = "ZXTape!\032\001";
+    static const char *tvcCartridgeMagic = "MOPS";
     static const char *tvcDskFileHeader = "\xeb\xfe\x90";
     static const char *epDskFileHeader1 = "\xeb\x3c\x90";
     static const char *epDskFileHeader2 = "\xeb\x4c\x90";
+    static const char *epHddFileHeader = "\xf8"; // "Fixed disk" value of FAT12
     static const char *epComFileHeader = "\x00\x05";
     static const char *epComFileHeader2 = "\x00\x06";
     static const char *epBasFileHeader = "\x00\x04";
@@ -932,7 +973,9 @@ bool retro_load_game(const struct retro_game_info *info)
     const char* startupSequence = "";
     tapeContent = false;
     diskContent = false;
+    hddContent  = false;
     fileContent = false;
+    cartContent = false;
     int detectedMachineDetailedType = Ep128Emu::VM_config.at("VM_CONFIG_UNKNOWN");
 
     // start with longer magic strings - less chance of mis-detection
@@ -972,6 +1015,11 @@ bool retro_load_game(const struct retro_game_info *info)
       tapeContent=true;
       startupSequence =" \xffload\r";
     }
+    else if(contentExt == cartExtTvc && header_match(tvcCartridgeMagic,tmpBuf,4))
+    {
+      detectedMachineDetailedType = Ep128Emu::VM_config.at("TVC64_TAPE");
+      cartContent=true;
+    }
     else if (contentExt == fileExtZx && zx_header_match(tmpBuf))
     {
       detectedMachineDetailedType = Ep128Emu::VM_config.at("ZX128_FILE");
@@ -994,7 +1042,7 @@ bool retro_load_game(const struct retro_game_info *info)
       fileContent=true;
       startupSequence =" \xffload\r";
     }
-    // EP and TVC disks may have similar extensions
+    // EP and TVC disks have similar extensions
     else if (contentExt == diskExt || contentExt == diskExtTvc)
     {
       if (header_match(tvcDskFileHeader,tmpBuf,3))
@@ -1006,7 +1054,18 @@ bool retro_load_game(const struct retro_game_info *info)
       }
       else if (header_match(epDskFileHeader1,tmpBuf,3) || header_match(epDskFileHeader2,tmpBuf,3))
       {
-        detectedMachineDetailedType = Ep128Emu::VM_config.at("EP128_DISK");
+        if (header_match(epHddFileHeader, tmpBuf+0x15, 1))
+        {
+           detectedMachineDetailedType = Ep128Emu::VM_config.at("EP128_HDD");
+           log_cb(RETRO_LOG_DEBUG, "HDD content detected\n");
+           hddContent = true;
+           startupSequence = " \xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff"":dir f:\r";
+        }
+        else
+        {
+           log_cb(RETRO_LOG_DEBUG, "FDD content detected\n");
+           detectedMachineDetailedType = Ep128Emu::VM_config.at("EP128_DISK");
+        }
         diskContent=true;
       }
       else {
@@ -1018,6 +1077,12 @@ bool retro_load_game(const struct retro_game_info *info)
       detectedMachineDetailedType = Ep128Emu::VM_config.at("EP128_FILE_DTF");
       fileContent=true;
       startupSequence =" \xff\xff\xff\xff\xff:dl ";
+    }
+    else if (contentExt == hddExt) {
+      detectedMachineDetailedType = Ep128Emu::VM_config.at("EP128_HDD");
+      hddContent  = true;
+      diskContent = true;
+      startupSequence = " \xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff"":dir f:\r";
     }
     // last resort: EP file, first 2 bytes
     else if (header_match(epComFileHeader,tmpBuf,2) || header_match(epComFileHeader2,tmpBuf,2) || header_match(epBasFileHeader,tmpBuf,2))
@@ -1037,14 +1102,28 @@ bool retro_load_game(const struct retro_game_info *info)
       check_variables();
       core = new Ep128Emu::LibretroCore(log_cb, detectedMachineDetailedType, contentLocale, canSkipFrames,
                                         retro_system_bios_directory, retro_system_save_directory,
-                                        startupSequence,configFile.c_str(),useHalfFrame, enhancedRom);
+                                        startupSequence,configFile.c_str(), useConfigFile, useHalfFrame, enhancedRom);
       log_cb(RETRO_LOG_DEBUG, "Core created\n");
       config = core->config;
       check_variables();
+      if (core->machineDetailedType == Ep128Emu::VM_config.at("EP128_TAPE")) {
+        tapeContent = true;
+        fileContent = false;
+        diskContent = false;
+        log_cb(RETRO_LOG_DEBUG, "Tape content override\n");
+      }
       if (diskContent)
       {
-        config->floppy.a.imageFile = info->path;
-        config->floppyAChanged = true;
+        if (hddContent)
+        {
+           config->ide.imageFile0 = info->path;
+           config->ideDisk0Changed = true;
+        }
+        else
+        {
+         config->floppy.a.imageFile = info->path;
+         config->floppyAChanged = true;
+        }
       }
       if (tapeContent)
       {
@@ -1054,8 +1133,15 @@ bool retro_load_game(const struct retro_game_info *info)
         /*    tape = openTapeFile(fileName.c_str(), 0,
                         defaultTapeSampleRate, bitsPerSample);*/
       }
+      if (cartContent)
+      {
+        config->memory.rom[0x01].file=info->path;
+        config->memoryConfigurationChanged = true;
+      }
       if (diskContent || tapeContent) {
         scan_multidisk_files(info->path);
+        if (diskIndexInitial > 0)
+          set_image_index_cb(diskIndexInitial);
       }
       if (fileContent)
       {
@@ -1150,7 +1236,12 @@ bool retro_load_game_special(unsigned type, const struct retro_game_info *info, 
 
 size_t retro_serialize_size(void)
 {
-  return EP128EMU_SNAPSHOT_SIZE;
+  if(core && core->config) {
+    return (size_t)EP128EMU_SNAPSHOT_SIZE + 
+           (size_t)(core->config->memory.ram.size > 128 ? (core->config->memory.ram.size-128)*1024 : 0) +
+           (size_t)(enhancedRom ? 2*16*1024 : 0);
+  } else
+    return EP128EMU_SNAPSHOT_SIZE;
 }
 
 bool retro_serialize(void *data_, size_t size)
@@ -1235,7 +1326,7 @@ void retro_set_controller_port_device(unsigned port, unsigned device)
       Ep128Emu::joystick_type.at("DEFAULT"), Ep128Emu::joystick_type.at("DEFAULT")};
 
     unsigned mappedDev = Ep128Emu::joystick_type.at((*iter_joytype).second);
-    log_cb(RETRO_LOG_INFO, "Mapped device %s for user %u \n", (*iter_joytype).second.c_str(), port);
+    /*log_cb(RETRO_LOG_DEBUG, "Mapped device %s for user %u \n", (*iter_joytype).second.c_str(), port);*/
 
     userMap[port] = mappedDev;
     if(core)

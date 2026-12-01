@@ -21,6 +21,14 @@ include:
   - project: 'libretro-infrastructure/ci-templates'
     file: '/windows-i686-mingw.yml'
 
+#  # Windows msvc10 64-bit
+#  - project: 'libretro-infrastructure/ci-templates'
+#    file: '/windows-x64-msvc10-msys2.yml'
+
+#  # Windows msvc10 32-bit
+#  - project: 'libretro-infrastructure/ci-templates'
+#    file: '/windows-i686-msvc10-msys2.yml'
+
   # Linux 64-bit
   - project: 'libretro-infrastructure/ci-templates'
     file: '/linux-x64.yml'
@@ -28,6 +36,10 @@ include:
   # Linux 32-bit
   - project: 'libretro-infrastructure/ci-templates'
     file: '/linux-i686.yml'
+
+  # Linux 64-bit (ARM)
+  - project: 'libretro-infrastructure/ci-templates'
+    file: '/linux-aarch64.yml'
 
   # MacOS 64-bit
   - project: 'libretro-infrastructure/ci-templates'
@@ -39,12 +51,12 @@ include:
 
   ################################## CELLULAR ################################
   # Android
-  #- project: 'libretro-infrastructure/ci-templates'
-  #  file: '/android-jni.yml'
+  - project: 'libretro-infrastructure/ci-templates'
+    file: '/android-jni.yml'
 
   # iOS
-  #- project: 'libretro-infrastructure/ci-templates'
-  #  file: '/ios-arm64.yml'
+  - project: 'libretro-infrastructure/ci-templates'
+    file: '/ios-arm64.yml'
 
   # iOS (armv7)
   #- project: 'libretro-infrastructure/ci-templates'
@@ -76,8 +88,8 @@ include:
   #  file: '/libnx-static.yml'
 
   # tvOS (AppleTV)
-  #- project: 'libretro-infrastructure/ci-templates'
-  #  file: '/tvos-arm64.yml'
+  - project: 'libretro-infrastructure/ci-templates'
+    file: '/tvos-arm64.yml'
 
   # OpenDingux
   #- project: 'libretro-infrastructure/ci-templates'
@@ -91,6 +103,10 @@ include:
   # Emscripten
   #- project: 'libretro-infrastructure/ci-templates'
   #  file: '/emscripten-static.yml'
+
+  # webOS 32-bit (LGTV)
+  - project: 'libretro-infrastructure/ci-templates'
+    file: '/webos-make.yml'
 
 # Stages for building
 stages:
@@ -115,6 +131,18 @@ libretro-build-windows-i686:
     - .libretro-windows-i686-mingw-make-default
     - .core-defs
 
+# Windows msvc10 64-bit
+#libretro-build-windows-msvc10-x64:
+#  extends:
+#    - .libretro-windows-x64-msvc10-msys2-make-default
+#    - .core-defs
+
+# Windows msvc10 32-bit
+#libretro-build-windows-msvc10-i686:
+#  extends:
+#    - .libretro-windows-i686-msvc10-msys2-make-default
+#    - .core-defs
+
 # Linux 64-bit
 libretro-build-linux-x64:
   extends:
@@ -125,6 +153,12 @@ libretro-build-linux-x64:
 libretro-build-linux-i686:
   extends:
     - .libretro-linux-i686-make-default
+    - .core-defs
+
+# Linux 64-bit (ARM)
+libretro-build-linux-aarch64:
+  extends:
+    - .libretro-linux-aarch64-make-default
     - .core-defs
 
 # MacOS 64-bit
@@ -141,34 +175,34 @@ libretro-build-osx-arm64:
 
 ################################### CELLULAR #################################
 # Android ARMv7a
-#android-armeabi-v7a:
-#  extends:
-#    - .libretro-android-jni-armeabi-v7a
-#    - .core-defs
+android-armeabi-v7a:
+  extends:
+    - .libretro-android-jni-armeabi-v7a
+    - .core-defs
 
 # Android ARMv8a
-#android-arm64-v8a:
-#  extends:
-#    - .libretro-android-jni-arm64-v8a
-#    - .core-defs
+android-arm64-v8a:
+  extends:
+    - .libretro-android-jni-arm64-v8a
+    - .core-defs
 
 # Android 64-bit x86
-#android-x86_64:
-#  extends:
-#    - .libretro-android-jni-x86_64
-#    - .core-defs
-
+android-x86_64:
+  extends:
+    - .libretro-android-jni-x86_64
+    - .core-defs
+    
 # Android 32-bit x86
-#android-x86:
-#  extends:
-#    - .libretro-android-jni-x86
-#    - .core-defs
+android-x86:
+  extends:
+    - .libretro-android-jni-x86
+    - .core-defs
 
 # iOS
-#libretro-build-ios-arm64:
-#  extends:
-#    - .libretro-ios-arm64-make-default
-#    - .core-defs
+libretro-build-ios-arm64:
+  extends:
+    - .libretro-ios-arm64-make-default
+    - .core-defs
 
 # iOS (armv7) [iOS 9 and up]
 #libretro-build-ios9:
@@ -177,10 +211,10 @@ libretro-build-osx-arm64:
 #    - .core-defs
 
 # tvOS
-#libretro-build-tvos-arm64:
-#  extends:
-#    - .libretro-tvos-arm64-make-default
-#    - .core-defs
+libretro-build-tvos-arm64:
+  extends:
+    - .libretro-tvos-arm64-make-default
+    - .core-defs
 
 ################################### CONSOLES #################################
 # PlayStation Vita
@@ -237,3 +271,9 @@ libretro-build-osx-arm64:
 #  extends:
 #    - .libretro-emscripten-static-retroarch-master
 #    - .core-defs
+
+# webOS 32-bit
+libretro-build-webos-armv7a:
+  extends:
+    - .libretro-webos-armv7a-make-default
+    - .core-defs

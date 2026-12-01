@@ -9,10 +9,11 @@ Note: The actual documentation is best viewed in [Retroarch docs](https://docs.l
 
 ## Features
 
-For the emulation features, see the [original README](README). Since GUI is replaced by retroarch, features that would require own window (debugger, keyboard layout setting, etc) are not available. Some extra features not required for original games are also excluded (SD card, SID, MIDI, Spectrum emulation card for EP, mouse).
+For the emulation features, see the [original README](README). Since GUI is replaced by retroarch, features that would require own window (debugger, keyboard layout setting, etc) are not available. Some extra features not required for original games are also excluded (SD card, SID, MIDI, Spectrum emulation card for EP).
 
 ### Content types supported:
 * Enterprise disk images: `img`, `dsk`
+* Enterprise hard disk images: `img`, `vhd`
 * Enterprise tape images: `tap` (either ep128emu, tapir, or epte format)
 * Enterprise compressed files: `dtf` (via "ZozoTools" ROM)
 * Enterprise direct files: `com`, `trn`, `128`, `bas` or `.` (no extension)
@@ -51,6 +52,7 @@ For most content types, there is a startup sequence that will do the program loa
   * use original or enhanced ROM for Enterprise (faster memory test)
   * zoom and info keys for player 1
   * autofire button and speed for player 1
+* Mouse input is also enabled for those few programs that support it
 
 ### Other features
 * Save/load state, rewind
@@ -72,16 +74,15 @@ For most content types, there is a startup sequence that will do the program loa
 ```shell
 led_driver="keyboard"
 led1_map = "-1"
-led2_map = "-1"
-led3_map = "2" 
+led2_map = "2"
 ```  
 
 ## Using the core
 
 ### Requirements
 
-* A system with retroarch installed. Linux 64-bit, ARM 32-bit, MacOS, and Windows 32 and 64 bit versions of the core are currently available.
-* From version 1.1.0, default ROM versions are built in, no need to download separately.
+* A system with retroarch installed. Linux 32/64-bit, ARM 32-bit, MacOS, and Windows 32 and 64 bit versions of the core are currently available.
+* From version 1.1.0, default ROM versions are built in, no need to download separately. Special configurations can use ROM files from `system/ep128emu/roms` directory.
 
 ### Running the core
 On the supported platforms, the core appears in the online updater, can be downloaded and started as usual. Running it directly:

@@ -456,6 +456,13 @@ namespace Ep128Emu {
       sid.volumeL = 1.0;
       sid.volumeR = 1.0;
 #endif
+#ifdef ENABLE_SPRITEEXT
+      defineConfigurationVariable(*this, "spriteExt.model",
+                                  spriteExt.model, int(0),
+                                  spriteExtConfigurationChanged, 0.0, 2.0);
+#else
+      spriteExt.model = 0;
+#endif // ENABLE_SPRITEEXT
     // set machine specific defaults
     if (typeid(vm_) != typeid(Ep128::Ep128VM)) {
       int     cpuMult = 4;
@@ -591,7 +598,7 @@ namespace Ep128Emu {
             }
             segNum = segNum + uint8_t(i < 8 ? 0xC0 : 0x70);
           }
-          else if (i > 4) {                     // TVC
+          else if (i > EP128EMU_MAX_TVC_ROM_SEGMENT) {          // TVC
             memory.rom[i].file.clear();
             memory.rom[i].offset = 0;
             continue;
@@ -815,6 +822,13 @@ namespace Ep128Emu {
       vm_.setSIDConfiguration(3, sid.model, sid.volumeL, sid.volumeR);
     }
 #endif
+#ifdef ENABLE_SPRITEEXT
+    if (spriteExtConfigurationChanged) {
+      spriteExtConfigurationChanged = false;
+      vm_.setSpriteExtConfiguration(spriteExt.model);
+    }
+#endif
+
   }
 
   int EmulatorConfiguration::convertKeyCode(int keyCode)

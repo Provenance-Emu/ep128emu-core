@@ -1866,6 +1866,20 @@ namespace Ep128 {
 
 #endif
 
+#ifdef ENABLE_SPRITEEXT
+  void Ep128VM::setSpriteExtConfiguration(int model)
+  {
+    // for Enterprise, there is only 2DFX or none
+    if (model <= 0 || model == 1 || model > 2) {
+/*      if (sidEnabled) {
+        setCallback(&sidCallback, this, false);
+        sidEnabled = false;*/
+      }
+      model = 0;
+      spriteExtModel = (uint8_t) model;
+  }
+#endif
+
   void Ep128VM::setCPUFrequency(size_t freq_)
   {
     // NOTE: Z80 frequency should always be greater than NICK frequency,
@@ -2180,6 +2194,11 @@ namespace Ep128 {
     for (int i = 3; i >= 0; i--) {
       n = n << 8;
       n |= uint32_t(floppyDrives[i].getLEDState());
+    }
+    if (haveTape() && getIsTapeMotorOn()) {
+      //   0x00000080: tape red "LED" (input present)
+      //   0x00000040: tape green "LED" (level present)
+      n |= uint32_t(dave.getTapeInput());
     }
 #ifdef ENABLE_SDEXT
     n = n | sdext.getLEDState();
