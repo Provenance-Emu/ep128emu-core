@@ -49,7 +49,15 @@ build_slice() {
 }
 
 mkdir include
-printf '#pragma once\n' > include/ep128emu.h
+cp core/libretro.h include/
+cat > include/module.modulemap <<'MODULEMAP'
+module libep128emu {
+    header "libretro.h"
+    link "c++"
+    link "z"
+    export *
+}
+MODULEMAP
 for spec in 'iphoneos arm64-apple-ios17.0 ios' \
     'iphonesimulator arm64-apple-ios17.0-simulator ios-simulator-arm64' \
     'appletvos arm64-apple-tvos17.0 tvos' \
